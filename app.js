@@ -1,4 +1,5 @@
-import {validEntry,staticCatalog,githubCatalog,dbURL,fetchWithTimeout,pairKey} from "./catalog.js?v=4";
+import {validEntry,staticCatalog,githubCatalog,dbURL,fetchWithTimeout,pairKey} from "./catalog.js?v=4.1";
+import {remoteKey,directBooks,isAliasCandidate,matchingBooks,migrateReading,chapterMapper} from "./update.js?v=4.1";
 const $ = id=>document.getElementById(id);
 const el=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=txt;return n};
 const vi=n=>Number(n).toLocaleString("vi-VN");
@@ -17,18 +18,16 @@ const kindOf=b=>b?.kind==="original"?"original":"summary";
 const isOriginal=b=>kindOf(b)==="original";
 const kindLabel=k=>k==="original"?"Truyện gốc":"Truyện tóm tắt";
 const pairOf=b=>b?.pair||pairKey(b?.filename||b?.remotePath||"");
-const publicBook=entry=>{
-  const direct=books.find(b=>b.remotePath===entry.key);if(direct)return direct;
-  // Recognize a safely moved or renamed old public file if the verified Git blob is identical.
-  if(!entry.version)return null;
-  const matches=books.filter(b=>b.remotePath&&!catalog.some(e=>e.key===b.remotePath)&&b.remoteVersion===entry.version&&kindOf(b)===entry.kind&&pairOf(b)===entry.pair);
-  return matches.length===1?matches[0]:null;
-};
-const changed=(b,entry)=>!!(b?.remoteVersion&&entry?.version&&b.remoteVersion!==entry.version);
+const linkedBooks=entry=>matchingBooks(books,entry,catalog);
+const publicBook=entry=>linkedBooks(entry)[0]||null;
+const changed=(b,entry)=>!!(b&&entry?.version&&b.remoteVersion!==entry.version);
 const readyOffline=b=>!!b&&!b.sessionOnly;
-const remoteEntry=b=>b?catalog.find(e=>e.key===b.remotePath)||catalog.find(e=>publicBook(e)?.id===b.id):null;
+const remoteEntry=b=>b?catalog.find(e=>linkedBooks(e).some(x=>x.id===b.id)):null;
 function allEditions(){
-  const publicItems=catalog.map(entry=>({entry,b:publicBook(entry)})),linked=new Set(publicItems.map(x=>x.b?.id).filter(Boolean));
+  const linked=new Set(),publicItems=catalog.map(entry=>{
+    const matches=linkedBooks(entry);for(const b of matches)linked.add(b.id);
+    return {entry,b:matches[0]||null};
+  });
   return [...publicItems,...books.filter(b=>!linked.has(b.id)).map(b=>({b,entry:null}))];
 }
 function editionKind(item){return item.b?kindOf(item.b):item.entry.kind}
@@ -36,7 +35,7 @@ function editionPair(item){return item.entry?.pair||pairOf(item.b)}
 function catalogUnique(entries){
   const result=[],keys=new Map();
   // If the exact same bytes are still in a legacy folder, prefer the new explicit folder.
-  for(const e of entries){const key=e.version?e.kind+"|"+e.pair+"|"+e.version:e.key;
+  for(const e of new Map(entries.map(x=>[x.key,x])).values()){const key=e.version?e.kind+"|"+e.pair+"|"+e.version:e.key;
     if(!keys.has(key)){keys.set(key,result.length);result.push(e)}
     else if(result[keys.get(key)].path?.split("/").length<e.path?.split("/").length)result[keys.get(key)]=e;
   }return result;
@@ -265,73 +264,184 @@ async function hashFile(buffer){
   if(globalThis.crypto?.subtle){const hash=await crypto.subtle.digest("SHA-256",buffer);return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("")}
   let hash=2166136261;for(const x of new Uint8Array(buffer))hash=Math.imul(hash^x,16777619);return buffer.byteLength+"-"+(hash>>>0).toString(16);
 }
-async function syncPublicCatalog({initial=false}={}){
-  if(catalogSyncing||downloading||importing)return;
-  catalogSyncing=true;catalogNotice="Đang kiểm tra thư viện GitHub…";renderBooks();
+let lastSyncAt=0;
+const SYNC_INTERVAL=10*60*1000;
+function cacheCatalog(){setLocal("nr.catalog",catalog.map(validEntry).filter(Boolean))}
+function updateCatalogFromBook(entry,b){
+  catalog=catalogUnique(catalog.map(e=>e.key===entry.key?{...e,version:b.remoteVersion,total:b.total,ready:b.readyCount,size:b.fileSize,live:!!e.live&&e.version===b.remoteVersion}:e));
+  cacheCatalog();
+}
+function knownCandidates(entry){return books.filter(b=>isAliasCandidate(b,entry,catalog))}
+function needsAutoUpdate(entry){
+  const candidates=knownCandidates(entry),direct=directBooks(books,entry),linked=linkedBooks(entry);
+  if(!candidates.length)return false;
+  if(!direct.length||linked.length>1)return true;
+  return !entry.live||!readyOffline(direct[0])||changed(direct[0],entry);
+}
+async function syncPublicCatalog({initial=false,background=false}={}){
+  if(catalogSyncing||downloading||importing||!navigator.onLine)return;
+  lastSyncAt=Date.now();catalogSyncing=true;catalogNotice="Đang kiểm tra phiên bản DB…";renderBooks();
   let success=false;
   try{
-    // Static catalog also works with local hosting; cache for later offline opens.
-    try{catalog=catalogUnique(await staticCatalog());success=true;setLocal("nr.catalog",catalog);renderBooks()}catch{}
-    // Optional public GitHub directory listing detects newly uploaded DBs without editing JSON.
-    try{const discovered=await githubCatalog(catalog);if(discovered!==null){catalog=catalogUnique(discovered);success=true;setLocal("nr.catalog",catalog)}}catch{}
+    const old=catalog.map(validEntry).filter(Boolean);
+    let fallback=old;
+    try{
+      const entries=await staticCatalog();
+      // Retain cached paths if a GitHub static catalog is out of date. A live
+      // directory listing removes paths; its SHA takes precedence.
+      const github=/\.github\.io$/i.test(location.hostname);
+      fallback=github?[...new Map([...old,...entries].map(e=>[e.key,e])).values()]:entries;
+      success=true;
+    }catch{}
+    try{
+      const discovered=await githubCatalog(fallback);
+      if(discovered!==null){fallback=discovered;success=true}
+    }catch{}
+    catalog=catalogUnique(fallback);cacheCatalog();
     catalogNotice=success?"":catalog.length?"Đang dùng danh sách đã lưu":"Chưa tải được danh sách. Nhấn Đồng bộ khi có mạng.";
   }finally{catalogSyncing=false;renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter())}
-  // The first book is preloaded automatically only on the first successful visit.
+  // Only previously downloaded/imported candidates are updated automatically.
+  // An entirely new GitHub book is still downloaded on demand.
   if(initial&&!books.length&&catalog.length&&!getLocal("nr.autoDownloaded",false)&&navigator.onLine&&!importing){
     await downloadPublic([catalog.find(x=>x.kind===libraryKind)||catalog[0]],{select:true,automatic:true});
-  }else if(!initial&&success)toast("Đã cập nhật danh sách truyện");
+  }else{
+    const updates=catalog.filter(needsAutoUpdate);
+    if(updates.length&&!importing&&navigator.onLine){
+      const result=await downloadPublic(updates,{automatic:true,updateOnly:true});
+      if(result?.ok&&!result.failed)toast("Đã cập nhật "+result.ok+" truyện · Giữ nguyên tiến độ đọc.");
+      else if(!background&&!initial&&result&&!result.failed&&!result.ok)toast("Các DB đã tải đang ở bản hiện hành.");
+    }else if(!initial&&!background&&success)toast("Danh mục và DB đã tải đã được đồng bộ.");
+  }
 }
-function preserveChapters(b){
-  const ids=new Set(b.chapters.map(c=>c.id));modifyReading(b,s=>{s.saved=(s.saved||[]).filter(x=>ids.has(x));s.opened=(s.opened||[]).filter(x=>ids.has(x));if(!ids.has(s.last))s.last=null});
+async function gitBlobVersion(buffer){
+  if(!globalThis.crypto?.subtle)return null;
+  const header=new TextEncoder().encode("blob "+buffer.byteLength+"\0"),blob=new Uint8Array(header.length+buffer.byteLength);
+  blob.set(header);blob.set(new Uint8Array(buffer),header.length);
+  const bytes=new Uint8Array(await crypto.subtle.digest("SHA-1",blob));
+  return Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
 }
-async function downloadPublic(entries,{select=false,automatic=false,matchChapter=null}={}){
+async function commitReplacement(b,oldBooks){
+  // A single transaction replaces the old edition and removes only verified aliases.
+  // If quota/storage fails, IndexedDB rolls back, and the old offline DB stays readable.
+  const db=await openStore();
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction("books","readwrite"),store=tx.objectStore("books");
+    store.put({...b,sessionOnly:false});
+    for(const old of oldBooks)if(old.id!==b.id)store.delete(old.id);
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error("Không lưu được DB mới."));tx.onabort=()=>reject(tx.error||Error("Cập nhật bị hủy."));
+  });
+}
+function choosePrimary(oldBooks,entry){
+  const direct=oldBooks.filter(b=>remoteKey(b)===entry.key);
+  const pool=direct.length?direct:oldBooks;
+  return pool.find(b=>b.id===activeId)||[...pool].sort((a,b)=>(stateOf(b).lastOpened||0)-(stateOf(a).lastOpened||0))[0]||null;
+}
+async function replacePublicBook(parsed,entry,{hash,remoteVersion,etag,byteSize,updateOnly}){
+  const proposed={...parsed,pair:entry.pair,hash,originalTitle:parsed.title};
+  const matches=matchingBooks(books,entry,catalog,proposed);
+  const previouslyLinked=directBooks(books,entry).length?linkedBooks(entry):[];
+  const oldBooks=[...new Map([...matches,...previouslyLinked].map(x=>[x.id,x])).values()];
+  // Do not create an extra library item while automatically checking an unverified local alias.
+  if(updateOnly&&!oldBooks.length)return null;
+  const old=choosePrimary(oldBooks,entry);
+  if(old&&kindOf(old)!==parsed.kind)throw Error("Loại DB không khớp bản đang đọc.");
+  // If the same path now contains a different title, require a matching source to
+  // prevent an accidental replacement of an unrelated novel.
+  if(old&&normal(old.originalTitle||old.title)!==normal(parsed.title)){
+    const urls=new Set(parsed.chapters.map(c=>c.source).filter(Boolean));
+    if(!old.chapters.some(c=>c.source&&urls.has(c.source)))throw Error("Tên truyện trong DB mới khác bản cũ. Giữ bản cũ để bảo vệ tiến độ.");
+  }
+  const b={...proposed,id:old?.id||"github-"+entry.key,title:old&&old.originalTitle&&old.title!==old.originalTitle?old.title:parsed.title,
+    importedAt:old?.importedAt||new Date().toISOString(),fileSize:byteSize,remotePath:entry.key,remoteVersion:remoteVersion||null,remoteETag:etag||null,
+    remoteHistory:[...new Set([...(old?.remoteHistory||[]),old?.remoteVersion].filter(v=>v&&v!==remoteVersion))].slice(-8),sessionOnly:false};
+  if(old){
+    const oldIds=new Set(oldBooks.map(x=>x.id));
+    if(oldIds.has(activeId))saveScroll();
+    const migration=migrateReading(b,oldBooks,reading,activeId);
+    if(migration.missing.length)throw Error("DB mới thiếu chương đang đọc/đã mở/đánh dấu ("+migration.missing.slice(0,3).join(", ")+"). Giữ bản cũ để không mất tiến độ.");
+    // Do not mutate the in-memory DB or reading state until the durable write succeeds.
+    try{await commitReplacement(b,oldBooks)}catch{throw Error("Không lưu được bản mới. Bản cũ và tiến độ vẫn được giữ.")}
+    const activeOld=oldBooks.find(x=>x.id===activeId),activeChapter=activeOld?chapter():null;
+    if(activeOld)saveScroll();
+    const latest=migrateReading(b,oldBooks,reading,activeId);
+    // Any reading change made while the IndexedDB transaction was pending is merged too.
+    const state=latest.missing.length?migration.state:latest.state;
+    const mapped=chapterMapper(b)(activeChapter);
+    for(const x of oldBooks)delete reading[x.id];
+    if(mapped&&activeOld){state.last=mapped.id;state.opened=[...new Set([...(state.opened||[]),mapped.id])]}
+    reading[b.id]=state;setLocal("nr.reading",reading);
+    books=books.filter(x=>!oldIds.has(x.id));books.push(b);
+    if(activeOld){
+      activeId=b.id;setLocal("nr.active",b.id);
+      chapterId=mapped?.id||state.last||(b.chapters.find(c=>c.ready)||b.chapters[0]).id;
+      if(!b.chapters.find(c=>c.id===chapterId)?.ready)filter="all";
+      renderChapters(true);renderReader();
+      if(view==="reader")moveScroll(state.positions?.[chapterId]);
+    }
+  }else{
+    await persist(b);books.push(b);
+  }
+  updateCatalogFromBook(entry,b);
+  if(!b.sessionOnly)setLocal("nr.autoDownloaded",true);
+  return b;
+}
+async function downloadPublic(entries,{select=false,automatic=false,matchChapter=null,updateOnly=false}={}){
   if(downloading||importing||!entries.length)return;
   if(!navigator.onLine){toast("Cần kết nối mạng để tải DB từ GitHub.");return}
-  downloading=true;let ok=0,failed=0,last=null;
+  downloading=true;let ok=0,failed=0,unchanged=0,last=null;
   try{
     for(const entry of entries){
-      downloadTarget=entry.key;catalogNotice="Đang tải "+(ok+failed+1)+"/"+entries.length+" · "+entry.title;renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter());
+      downloadTarget=entry.key;catalogNotice=(updateOnly?"Đang kiểm tra/cập nhật ":"Đang tải ")+(ok+failed+unchanged+1)+"/"+entries.length+" · "+entry.title;renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter());
       try{
         if(entry.size&&entry.size>256*1024*1024)throw Error("File vượt quá 256 MB.");
-        const response=await fetchWithTimeout(dbURL(entry),{cache:"no-store",credentials:"same-origin"},30000);
+        const direct=directBooks(books,entry),existing=direct[0];
+        const canConditional=updateOnly&&!entry.live&&existing&&readyOffline(existing)&&existing.remoteETag&&direct.length===1&&linkedBooks(entry).length===1;
+        // A stale static catalog may contain the previous SHA. In fallback mode
+        // ask Pages itself, with a conditional ETag when available.
+        const url=dbURL(entry);
+        if(!entry.live)url.searchParams.delete("v");
+        if(updateOnly&&!entry.live&&!canConditional)url.searchParams.set("check",String(Date.now()));
+        const response=await fetchWithTimeout(url,{cache:"no-store",credentials:"same-origin",headers:canConditional?{"If-None-Match":existing.remoteETag}:{}},30000);
+        if(response.status===304&&canConditional){updateCatalogFromBook(entry,existing);unchanged++;continue}
         if(!response.ok)throw Error("Không tải được file DB (HTTP "+response.status+"). Hãy chờ GitHub Pages triển khai.");
         const contentSize=Number(response.headers.get("content-length"));
         if(contentSize>256*1024*1024)throw Error("File vượt quá 256 MB.");
         const buffer=await response.arrayBuffer();
         if(buffer.byteLength>256*1024*1024||buffer.byteLength<100)throw Error("Dung lượng DB không hợp lệ.");
-        // Confirm a known Git blob SHA, when available, so a stale Pages build is never marked current.
-        if(entry.version&&globalThis.crypto?.subtle){
-          const header=new TextEncoder().encode("blob "+buffer.byteLength+"\0"),blob=new Uint8Array(header.length+buffer.byteLength);blob.set(header);blob.set(new Uint8Array(buffer),header.length);
-          const bytes=new Uint8Array(await crypto.subtle.digest("SHA-1",blob));const actual=Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
-          if(actual!==entry.version)throw Error("File trên GitHub Pages chưa khớp bản mới. Hãy chờ triển khai rồi thử lại.");
+        const actual=await gitBlobVersion(buffer);
+        // Only a live GitHub SHA is authoritative. If Pages still serves the old
+        // deployment, never overwrite the working offline DB or mark it updated.
+        if(entry.live&&entry.version&&actual!==entry.version)throw Error("GitHub Pages chưa triển khai đúng bản mới. Giữ bản cũ và sẽ thử lại.");
+        if(!entry.live&&actual&&existing?.remoteVersion!==actual&&existing?.remoteHistory?.includes(actual))throw Error("Máy chủ đang trả về một bản cũ. Giữ phiên bản đã tải và sẽ thử lại.");
+        const byteSize=buffer.byteLength,hash=await hashFile(buffer),etag=response.headers.get("etag");
+        const version=actual||null;
+        // Revalidate an unchanged local copy without reparsing or moving reading state.
+        if(updateOnly&&existing&&readyOffline(existing)&&existing.hash===hash&&direct.length===1&&linkedBooks(entry).length===1){
+          if(existing.remoteVersion!==version||existing.remoteETag!==etag){
+            const meta={...existing,remoteVersion:version,remoteETag:etag};
+            try{await storeBook({...meta,sessionOnly:false});Object.assign(existing,meta)}catch{throw Error("Không thể lưu thông tin phiên bản. Bản cũ vẫn còn.")}
+          }
+          updateCatalogFromBook(entry,existing);unchanged++;continue
         }
-        const byteSize=buffer.byteLength,hash=await hashFile(buffer);
         const parsed=await parseFile(buffer,entry.file);
-        if(parsed.kind!==entry.kind)throw Error("Loại DB không khớp thư mục/tên: DB thực tế là "+kindLabel(parsed.kind)+". Hãy chuyển file vào đúng thư mục và đặt tên đúng.");
-        // Migrate an identical locally imported reader DB to the public entry without losing progress.
-        const old=publicBook(entry)||books.find(b=>kindOf(b)===parsed.kind&&(!b.remotePath||!catalog.some(e=>e.key===b.remotePath))&&(b.hash===hash||(
-          pairOf(b)===entry.pair&&normal(b.originalTitle||b.title)===normal(parsed.title)&&b.chapters.length===parsed.chapters.length&&
-          b.chapters.every((c,i)=>c.id===parsed.chapters[i].id&&c.main===parsed.chapters[i].main&&c.short===parsed.chapters[i].short)
-        )));
-        const b={...parsed,id:old?.id||"github-"+entry.key,hash,pair:entry.pair,originalTitle:parsed.title,title:old&&old.title!==old.originalTitle?old.title:parsed.title,importedAt:old?.importedAt||new Date().toISOString(),fileSize:byteSize,remotePath:entry.key,remoteVersion:entry.version||null};
-        const saved=await persist(b);b.sessionOnly=!saved;
-        if(old){books=books.map(x=>x.id===old.id?b:x);preserveChapters(b)}else books.push(b);
+        if(parsed.kind!==entry.kind)throw Error("Loại DB không khớp thư mục/tên: DB thực tế là "+kindLabel(parsed.kind)+".");
+        const b=await replacePublicBook(parsed,entry,{hash,remoteVersion:version,etag,byteSize,updateOnly});
+        if(!b){unchanged++;continue}
         last=b.id;ok++;
-        if(saved)setLocal("nr.autoDownloaded",true);
-        if(b.id===activeId)selectBook(b.id,false,true);
-        if(select){if(matchChapter){const match=findMatchingChapter(b,matchChapter);if(match)selectBook(b.id,true,false,match.id);else toast("Đã tải bản còn lại nhưng không có chương khớp duy nhất với chương "+matchChapter.number+".");}else selectBook(b.id,true)}
-        if(!saved)catalogNotice="Truyện chỉ lưu trong phiên này; không thể đảm bảo offline.";
+        if(select){if(matchChapter){const match=findMatchingChapter(b,matchChapter);if(match)selectBook(b.id,true,false,match.id);else toast("Đã tải bản còn lại nhưng không có chương khớp duy nhất với chương "+matchChapter.number+".");}else if(b.id!==activeId||view!=="reader")selectBook(b.id,true)}
+        if(b.sessionOnly)catalogNotice="Truyện chỉ lưu trong phiên này; không thể đảm bảo offline.";
       }catch(err){
         failed++;console.warn("Catalog download failed",entry.file,err);toast(entry.title+": "+(err.message||String(err)));
       }
     }
   }finally{
     downloading=false;downloadTarget=null;
-    catalogNotice=failed?"Đã tải "+ok+"/"+entries.length+" · "+failed+" lỗi":ok?("Đã tải "+ok+" truyện · "+vi(books.filter(readyOffline).length)+" lưu offline"):"";
+    catalogNotice=failed?(updateOnly?"Cập nhật ":"Tải ")+ok+" truyện · "+failed+" lỗi · Bản cũ vẫn được giữ":ok?((updateOnly?"Đã cập nhật ":"Đã tải ")+ok+" truyện · "+vi(books.filter(readyOffline).length)+" lưu offline"):"";
     renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter());
   }
   if(last&&!book())selectBook(last,select,!select);
-  if(ok&&!failed&&!automatic&&!matchChapter)toast("Đã tải "+ok+" truyện. "+(books.find(b=>b.id===last)?.sessionOnly?"Chỉ có trong phiên này.":"Có thể đọc offline."));
+  if(ok&&!failed&&!automatic&&!matchChapter)toast("Đã tải/cập nhật "+ok+" truyện. "+(books.find(b=>b.id===last)?.sessionOnly?"Chỉ có trong phiên này.":"Có thể đọc offline."));
+  return {ok,failed,unchanged};
 }
 function addImportResult(title,description,error=false){const item=el("div","import-result"+(error?" error":""));item.append(el("strong","",title),el("span","",description));$("importResults").append(item)}
 async function importFiles(files,replaceId=null){
@@ -419,7 +529,9 @@ window.addEventListener("pagehide",saveScroll);document.addEventListener("visibi
 document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select,button")||document.querySelector("dialog[open]"))return;if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowLeft")navigate(-1);if(e.key==="ArrowRight")navigate(1);if(e.key==="Escape"){closeSidebar();if(focus){focus=false;document.body.classList.remove("focus");$("focusBtn").setAttribute("aria-pressed","false");updateSidebarAccess()}}});
 let dragDepth=0;window.addEventListener("dragenter",e=>{if(e.dataTransfer?.types.includes("Files")){e.preventDefault();dragDepth++;document.body.classList.add("dragging")}});window.addEventListener("dragover",e=>{if(e.dataTransfer?.types.includes("Files"))e.preventDefault()});window.addEventListener("dragleave",()=>{if(--dragDepth<=0){dragDepth=0;document.body.classList.remove("dragging")}});window.addEventListener("drop",e=>{if(e.dataTransfer?.files.length){e.preventDefault();dragDepth=0;document.body.classList.remove("dragging");importFiles(Array.from(e.dataTransfer.files))}});
 function updateOnline(){$("offlineState").classList.toggle("offline",!navigator.onLine);$("offlineState").lastChild.textContent=navigator.onLine?" Trực tuyến":" Ngoại tuyến"}
-window.addEventListener("online",()=>{updateOnline();catalogNotice="";renderBooks();syncPublicCatalog()});window.addEventListener("offline",()=>{updateOnline();catalogNotice=catalog.length?"Ngoại tuyến · Chỉ đọc truyện đã tải":"Ngoại tuyến";renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter())});updateOnline();
+window.addEventListener("online",()=>{updateOnline();catalogNotice="";renderBooks();syncPublicCatalog({background:true})});window.addEventListener("offline",()=>{updateOnline();catalogNotice=catalog.length?"Ngoại tuyến · Chỉ đọc truyện đã tải":"Ngoại tuyến";renderBooks();if(view==="reader"&&book()&&chapter())renderEditionSwitch(book(),chapter())});updateOnline();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&navigator.onLine&&Date.now()-lastSyncAt>=60000)syncPublicCatalog({background:true})});
+setInterval(()=>{if(!document.hidden&&navigator.onLine&&Date.now()-lastSyncAt>=SYNC_INTERVAL)syncPublicCatalog({background:true})},SYNC_INTERVAL);
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvent=e;$("installBtn").hidden=false});
 $("installBtn").onclick=async()=>{if(!installEvent)return;await installEvent.prompt();await installEvent.userChoice;installEvent=null;$("installBtn").hidden=true};
 window.addEventListener("appinstalled",()=>{$("installBtn").hidden=true;toast("Đã cài Novel Reader")});

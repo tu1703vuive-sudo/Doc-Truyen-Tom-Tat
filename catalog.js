@@ -61,7 +61,8 @@ export async function githubCatalog(existing){
   const files=[],seenFolders=new Set();
   function collect(dir,list){seenFolders.add(dir);for(const x of list)if(x.type==="file"&&safeName(x.name)){
     const path=dir+"/"+x.name,previous=map.get(path);
-    files.push(validEntry({file:x.name,path,title:previous?.title,kind:previous?.kind,size:x.size,version:x.sha,total:previous&&previous.version===x.sha?previous.total:null,ready:previous&&previous.version===x.sha?previous.ready:null}));
+    const entry=validEntry({file:x.name,path,title:previous?.title,kind:previous?.kind,size:x.size,version:x.sha,total:previous&&previous.version===x.sha?previous.total:null,ready:previous&&previous.version===x.sha?previous.ready:null});
+    if(entry)files.push({...entry,live:!!entry.version});
   }}
   if(base.status==="fulfilled")collect("db",base.value);
   const wanted=new Set();
