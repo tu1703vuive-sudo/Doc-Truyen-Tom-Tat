@@ -10,14 +10,16 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><button id="mobileMenu" class="icon-btn mobile-only" aria-label="Mở thư viện">☰</button><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>novel<span class="brand-accent">reader</span><small>THƯ VIỆN CỦA BẠN</small></span></div>
+  <div class="brand"><button id="mobileMenu" class="icon-btn mobile-only" aria-label="Về thư viện">‹</button><button id="brandHome" class="brand-home" aria-label="Thư viện Novel Reader"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>novel<span class="brand-accent">reader</span></span></button></div>
+  <nav class="top-navigation" aria-label="Điều hướng chính"><button id="homeNav" class="nav-item active">Thư viện</button><button id="readingNav" class="nav-item" disabled>Đang đọc</button></nav>
   <div class="top-actions"><span id="offlineState" class="connection"><span></span> Trực tuyến</span><button id="installBtn" class="button secondary" hidden>Cài ứng dụng</button><button id="importTop" class="button primary"><span aria-hidden="true">＋</span> <span>Nhập DB</span></button><button id="settingsBtn" class="icon-btn settings" title="Cài đặt đọc" aria-label="Cài đặt đọc">Aa</button></div>
 </header>
 <div id="overlay" class="overlay" hidden></div>
 <div class="workspace">
 <aside id="sidebar" class="sidebar" aria-label="Thư viện và danh sách chương">
+  <div class="sheet-heading"><span class="sheet-grip"></span><strong>Mục lục</strong><button id="closeToc" class="icon-btn" aria-label="Đóng mục lục">×</button></div>
   <section class="library-panel">
-    <div class="section-header"><div><span class="eyebrow">BỘ SƯU TẬP</span><h2>Thư viện <span id="bookCount" class="count">0</span></h2></div><button id="importSide" class="icon-btn small" title="Nhập nhiều file DB" aria-label="Nhập nhiều file DB">＋</button></div>
+    <div class="section-header"><div><h2><button id="sideHome" class="text-button">← Thư viện</button> <span id="bookCount" class="count">0</span></h2></div><button id="importSide" class="icon-btn small" title="Nhập nhiều file DB" aria-label="Nhập nhiều file DB">＋</button></div>
     <div class="catalog-actions">
       <button id="syncCatalog" class="catalog-btn" title="Cập nhật danh sách truyện từ GitHub" aria-label="Cập nhật danh sách truyện">↻ Đồng bộ</button>
       <button id="downloadAll" class="catalog-btn" title="Tải các truyện có sẵn để đọc offline" hidden>↓ Tải tất cả</button>
@@ -26,23 +28,43 @@
     <div id="bookList" class="book-list"></div>
   </section>
   <section id="chaptersPanel" class="chapters-panel" hidden>
-    <div class="section-header"><div><span class="eyebrow">MỤC LỤC</span><h2>Danh sách chương <span id="chapterCount" class="count"></span></h2></div><button id="bookMenuBtn" class="icon-btn small" aria-label="Quản lý truyện" title="Quản lý truyện">⋯</button></div>
+    <div class="section-header"><div><h2>Danh sách chương <span id="chapterCount" class="count"></span></h2></div><button id="bookMenuBtn" class="icon-btn small" aria-label="Quản lý truyện" title="Quản lý truyện">⋯</button></div>
     <div id="bookProgress" class="progress-info"></div>
     <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="chapterSearch" placeholder="Tìm chương, nhân vật…" aria-label="Tìm chương"><button id="clearSearch" class="bare" aria-label="Xóa tìm kiếm" hidden>×</button></div>
-    <div class="tabs" id="chapterFilters"><button data-filter="ready" class="active">Đã tóm tắt</button><button data-filter="all">Tất cả</button><button data-filter="saved" title="Chương đã đánh dấu">Đã lưu</button></div>
+    <label class="scope-toggle"><input id="searchContent" type="checkbox"> Tìm cả nội dung tóm tắt</label><div class="tabs" id="chapterFilters"><button data-filter="ready" class="active">Đã tóm tắt</button><button data-filter="all">Tất cả</button><button data-filter="saved" title="Chương đã đánh dấu">Đã lưu</button></div>
     <div id="chapterList" class="chapter-list" tabindex="0" aria-label="Danh sách chương"></div>
   </section>
   <div class="sidebar-footer"><span class="privacy-icon">▣</span><span>DB cá nhân và tiến độ đọc lưu trên thiết bị.</span></div>
 </aside>
 <main id="main" class="main">
-  <section id="emptyView" class="empty-view">
-    <div class="empty-art"><span class="art-book one"></span><span class="art-book two"></span><span class="art-book three"></span><span class="art-tag">.db</span></div>
-    <span class="eyebrow">KHÔNG GIAN ĐỌC CỦA RIÊNG BẠN</span><h1>Một chương, một hành trình.</h1><p>Chọn truyện có sẵn trong thư viện hoặc nhập file DB riêng để bắt đầu đọc.</p>
-    <button id="chooseLibrary" class="button primary large" hidden>☷ Mở thư viện</button><button id="importEmpty" class="button secondary large">＋ Nhập file truyện</button><p class="muted tiny">Chọn nhiều file .db cùng lúc · Đọc offline</p>
-    <div class="drop-hint" id="dropHint">Hoặc kéo thả file DB vào đây</div>
+  <section id="emptyView" class="library-view">
+    <div class="library-shell">
+      <div class="home-heading">
+        <div><h1>Thư viện</h1><p id="libraryOverview">Đang tải thư viện…</p></div>
+        <div class="home-actions"><button id="homeSync" class="button secondary" title="Cập nhật danh sách GitHub">↻ Đồng bộ</button><button id="homeDownload" class="button primary" hidden>↓ Tải tất cả</button></div>
+      </div>
+      <section id="continueCard" class="continue-card" hidden>
+        <div id="continueCover" class="continue-cover" aria-hidden="true"></div>
+        <div class="continue-body"><span class="continue-label">Tiếp tục đọc</span><h2 id="continueTitle"></h2><p id="continueChapter"></p><div class="continue-track"><div class="progress-track"><i id="continueProgress"></i></div><span id="continueInfo"></span></div></div>
+        <button id="continueBtn" class="button continue-action">Đọc tiếp <span aria-hidden="true">→</span></button>
+      </section>
+      <section class="collection-section">
+        <div class="collection-heading"><h2>Truyện của bạn <span id="homeCount" class="count">0</span></h2><button id="importEmpty" class="text-button">＋ Thêm truyện</button></div>
+        <div class="library-tools">
+          <div class="search-wrap library-search-wrap"><span aria-hidden="true">⌕</span><input id="librarySearch" type="search" placeholder="Tìm tên truyện…" aria-label="Tìm tên truyện" autocomplete="off"></div>
+          <label class="sort-control"><span class="sr-only">Sắp xếp thư viện</span><select id="librarySort"><option value="recent">Gần đây</option><option value="title">Tên A–Z</option><option value="ready">Số chương tóm tắt</option></select></label>
+          <div class="view-switch" role="group" aria-label="Chế độ thư viện"><button id="gridMode" aria-label="Dạng lưới" title="Dạng lưới">▦</button><button id="listMode" aria-label="Dạng danh sách" title="Dạng danh sách">☷</button></div>
+        </div>
+        <div id="libraryFilters" class="library-filters" role="group" aria-label="Lọc truyện"><button data-library-filter="all">Tất cả</button><button data-library-filter="offline">Đã tải</button><button data-library-filter="github">GitHub</button><button data-library-filter="private">Cá nhân</button><button data-library-filter="saved">Đánh dấu</button></div>
+        <p id="homeCatalogStatus" class="catalog-status" aria-live="polite"></p>
+        <div id="libraryCards" class="library-cards"></div>
+        <div id="libraryEmpty" class="library-empty" hidden><div class="empty-art" aria-hidden="true"><span class="art-book one"></span><span class="art-book two"></span><span class="art-book three"></span><span class="art-tag">.db</span></div><h2 id="emptyTitle">Chưa có truyện</h2><p id="emptyText">Nhập DB truyện hoặc tải truyện có sẵn từ GitHub.</p><button id="chooseLibrary" class="button primary" hidden>Đọc truyện hiện tại</button><button id="emptyImport" class="button primary">＋ Nhập file DB</button><button id="clearLibraryFilters" class="button secondary" hidden>Xóa bộ lọc</button><div id="dropHint" class="drop-hint">Hỗ trợ kéo thả nhiều file DB</div></div>
+      </section>
+    </div>
+    <footer class="library-footer"><span>DB cá nhân và tiến độ lưu trên thiết bị.</span><span>Novel Reader · v3.0</span></footer>
   </section>
   <section id="readerView" class="reader-view" hidden>
-    <div class="reader-toolbar"><div class="breadcrumbs"><span>Thư viện</span><span aria-hidden="true"> / </span><strong id="crumbBook"></strong></div><div class="toolbar-actions"><button id="mobileChapters" class="button secondary mobile-only">☷ Chương</button><button id="bookmarkBtn" class="icon-btn" title="Đánh dấu chương" aria-label="Đánh dấu chương">☆</button><button id="focusBtn" class="icon-btn" title="Chế độ tập trung" aria-label="Chế độ tập trung">⛶</button></div></div>
+    <div class="reader-toolbar"><div class="breadcrumbs"><button id="readerBack" class="text-button" aria-label="Về thư viện">‹ Thư viện</button><span aria-hidden="true"> / </span><strong id="crumbBook"></strong></div><div class="toolbar-actions"><button id="mobileChapters" class="button secondary">☷ Mục lục</button><button id="bookmarkBtn" class="icon-btn" title="Đánh dấu chương" aria-label="Đánh dấu chương">☆</button><button id="focusBtn" class="icon-btn" title="Chế độ tập trung" aria-label="Chế độ tập trung">⛶</button></div></div>
     <article class="reader" id="readerArticle">
       <div class="reader-meta"><span id="chapterLabel" class="eyebrow"></span><span id="statusBadge" class="status-badge"></span></div>
       <h1 id="chapterTitle"></h1>
@@ -57,19 +79,20 @@
       <div class="chapter-end"><span></span>◆<span></span></div>
       <nav class="reader-nav"><button id="prevBottom" class="button secondary">← Chương trước</button><button id="nextBottom" class="button primary">Chương sau →</button></nav>
     </article>
-    <footer class="reader-footer"><button id="prevBtn" class="icon-btn" aria-label="Chương trước">‹</button><div class="footer-progress"><div class="footer-label"><span id="footerCurrent"></span><span id="footerTotal"></span></div><div class="progress-track"><i id="readerProgress"></i></div></div><button id="nextBtn" class="icon-btn" aria-label="Chương sau">›</button></footer>
+    <footer class="reader-footer"><button id="prevBtn" class="icon-btn" aria-label="Chương trước">‹</button><button id="footerJump" class="footer-progress" aria-label="Đi tới chương khác"><span class="footer-label"><span id="footerCurrent"></span><span id="footerTotal"></span></span><span class="progress-track"><i id="readerProgress"></i></span></button><button id="footerToc" class="icon-btn footer-tool" aria-label="Mục lục" title="Mục lục">☷</button><button id="footerAa" class="icon-btn footer-tool" aria-label="Cài đặt đọc" title="Cài đặt đọc">Aa</button><button id="nextBtn" class="icon-btn" aria-label="Chương sau">›</button></footer>
   </section>
 </main>
 </div>
 <input id="fileInput" type="file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3,application/vnd.sqlite3" multiple hidden>
 <input id="updateInput" type="file" accept=".db,.sqlite,.sqlite3" hidden>
 <dialog id="settingsDialog"><div class="dialog-head"><div><span class="eyebrow">CÁ NHÂN HÓA</span><h2>Cài đặt đọc</h2></div><button class="icon-btn close-dialog" aria-label="Đóng">×</button></div>
-<div class="form-group"><label>Giao diện</label><div class="theme-options"><button data-theme="light" class="theme-option theme-light">Aa <small>Sáng</small></button><button data-theme="sepia" class="theme-option theme-sepia">Aa <small>Giấy</small></button><button data-theme="dark" class="theme-option theme-dark">Aa <small>Tối</small></button></div></div>
+<div class="form-group"><label>Giao diện</label><div class="theme-options"><button data-theme="light" class="theme-option theme-light">Aa <small>Sáng</small></button><button data-theme="sepia" class="theme-option theme-sepia">Aa <small>Giấy</small></button><button data-theme="dark" class="theme-option theme-dark">Aa <small>Tối</small></button><button data-theme="auto" class="theme-option theme-auto">Aa <small>Tự động</small></button></div></div>
 <div class="form-group"><label for="fontSize">Cỡ chữ <output id="fontSizeValue"></output></label><input id="fontSize" type="range" min="15" max="30" step="1"></div>
 <div class="form-group"><label for="lineHeight">Giãn dòng <output id="lineHeightValue"></output></label><input id="lineHeight" type="range" min="1.4" max="2.4" step=".1"></div>
-<div class="form-group"><label for="fontFamily">Kiểu chữ</label><select id="fontFamily"><option value="serif">Chữ có chân</option><option value="sans">Chữ không chân</option></select></div>
+<div class="form-group"><label for="readerMargin">Lề đọc <output id="readerMarginValue"></output></label><input id="readerMargin" type="range" min="12" max="42" step="2"></div><div class="form-group desktop-setting"><label for="readerWidth">Chiều rộng trang <output id="readerWidthValue"></output></label><input id="readerWidth" type="range" min="640" max="1000" step="20"></div><div class="form-group"><label for="fontFamily">Kiểu chữ</label><select id="fontFamily"><option value="serif">Chữ có chân</option><option value="sans">Chữ không chân</option></select></div>
 <div class="form-group"><label class="switch"><input type="checkbox" id="showMeta"> Hiện vai trò, nhân vật và bối cảnh</label></div>
-<button id="resetSettings" class="button secondary full">Khôi phục mặc định</button><p class="muted tiny">Thiết lập được lưu tự động trên thiết bị.</p></dialog>
+<div class="reading-preview" id="readingPreview">Mỗi chương là một phần của hành trình. Chọn kiểu chữ và khoảng cách khiến bạn đọc thoải mái nhất.</div><button id="resetSettings" class="button secondary full">Khôi phục mặc định</button><p class="muted tiny">Thiết lập được lưu tự động trên thiết bị.</p></dialog>
+<dialog id="jumpDialog"><div class="dialog-head"><h2>Đi tới chương</h2><button class="icon-btn close-dialog" aria-label="Đóng">×</button></div><div class="form-group"><label for="jumpNumber">Số chương</label><input id="jumpNumber" type="text" inputmode="decimal" placeholder="Ví dụ: 100"></div><div class="form-group"><label for="jumpSlider">Vị trí chương <output id="jumpLabel"></output></label><input type="range" id="jumpSlider" min="1" max="1" value="1"></div><p id="jumpStatus" class="muted tiny" aria-live="polite"></p><button id="jumpGo" class="button primary full">Đi tới chương →</button></dialog>
 <dialog id="bookDialog"><div class="dialog-head"><h2>Quản lý truyện</h2><button class="icon-btn close-dialog" aria-label="Đóng">×</button></div><div class="form-group"><label for="renameBook">Tên truyện</label><input id="renameBook" type="text" maxlength="180"></div><button id="saveName" class="button primary full">Lưu tên truyện</button><button id="updateBook" class="button secondary full">Cập nhật từ file DB mới</button><button id="remoteUpdate" class="button secondary full" hidden>↻ Tải bản mới từ GitHub</button><p class="muted tiny" id="bookDetails"></p><button id="deleteBook" class="button danger full">Xóa truyện khỏi thư viện</button></dialog>
 <dialog id="importDialog"><div class="dialog-head"><h2>Đang nhập truyện</h2><button id="closeImport" class="icon-btn" aria-label="Đóng" hidden>×</button></div><p id="importStatus" class="muted"></p><div class="progress-track"><i id="importProgress"></i></div><div id="importResults" class="import-results"></div><button id="doneImport" class="button primary full" hidden>Xong</button></dialog>
 <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>

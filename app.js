@@ -2,11 +2,15 @@ import {validEntry,staticCatalog,githubCatalog,dbURL,fetchWithTimeout} from "./c
 const $ = id=>document.getElementById(id);
 const el=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=txt;return n};
 const vi=n=>Number(n).toLocaleString("vi-VN");
-const defaults={theme:"light",fontSize:20,lineHeight:1.9,fontFamily:"serif",showMeta:true};
+const defaults={theme:"light",fontSize:20,lineHeight:1.9,fontFamily:"serif",showMeta:true,readerMargin:24,readerWidth:860};
 function getLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function setLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
 let settings={...defaults,...getLocal("nr.settings",{})},books=[],activeId=null,chapterId=null,filter="ready",search="",focus=false,dbPromise,importing=false,toastTimer,installEvent,updateId;
 let reading=getLocal("nr.reading",{}), storageOK=true;
+const requestedView=getLocal("nr.view","reader");
+let jumpSelectedId=null;
+let view="library", librarySearch="",libraryFilter="all",librarySort=getLocal("nr.librarySort","recent"),libraryMode=getLocal("nr.libraryMode","grid"),searchContent=false,searchTimer,scrollTimer,restoring=false,restoreEpoch=0;
+const systemTheme=matchMedia("(prefers-color-scheme: dark)");
 let catalog=(getLocal("nr.catalog",[])||[]).map(validEntry).filter(Boolean),catalogSyncing=false,downloading=false,downloadTarget=null,catalogNotice="";
 const publicBook=entry=>books.find(b=>b.remotePath===entry.file);
 const changed=(b,entry)=>!!(b?.remoteVersion&&entry?.version&&b.remoteVersion!==entry.version);
@@ -27,9 +31,55 @@ function readyList(b){return b.chapters.filter(c=>c.ready)}
 function navList(b,c){return filter==="all"||!c.ready?b.chapters:readyList(b)}
 function chapterStatus(c){if(c.ready)return "Đã tóm tắt";if(c.status==="error")return "Lỗi phân tích";if(c.status==="queued")return "Đang chờ";return "Chưa tóm tắt"}
 function setProgress(id,value){$(id).style.width=Math.min(100,Math.max(0,value||0))+"%"}
-function openSidebar(){if(innerWidth<=800){$("sidebar").classList.add("open");$("overlay").hidden=false}}
-function closeSidebar(){$("sidebar").classList.remove("open");$("overlay").hidden=true}
+function updateSidebarAccess(){const closed=view!=="reader"||((innerWidth<=800||focus)&&!$("sidebar").classList.contains("open"));$("sidebar").inert=closed;$("sidebar").setAttribute("aria-hidden",String(closed))}
+function openSidebar(){if(view!=="reader")return;if(innerWidth<=800||focus){$("sidebar").classList.add("open");$("overlay").hidden=false;updateSidebarAccess();$("footerToc").setAttribute("aria-expanded","true");$("mobileChapters").setAttribute("aria-expanded","true");requestAnimationFrame(()=>{renderChapters(true);$("closeToc").focus({preventScroll:true})})}else{$("chapterSearch").focus({preventScroll:true})}}
+function closeSidebar(){const wasOpen=$("sidebar").classList.contains("open");$("sidebar").classList.remove("open");$("overlay").hidden=true;updateSidebarAccess();$("footerToc").setAttribute("aria-expanded","false");$("mobileChapters").setAttribute("aria-expanded","false");if(wasOpen&&view==="reader")$("footerToc").focus({preventScroll:true})}
+function setView(next){view=next;document.body.classList.toggle("library-mode",view==="library");$("emptyView").hidden=view!=="library";$("readerView").hidden=view!=="reader"||!book();$("homeNav").classList.toggle("active",view==="library");$("readingNav").classList.toggle("active",view==="reader");$("homeNav").setAttribute("aria-current",view==="library"?"page":"false");$("readingNav").setAttribute("aria-current",view==="reader"?"page":"false");$("readingNav").disabled=!book();setLocal("nr.view",view);updateSidebarAccess()}
+function showLibrary(){saveScroll();restoreEpoch++;restoring=false;focus=false;document.body.classList.remove("focus");$("focusBtn").setAttribute("aria-pressed","false");setView("library");closeSidebar();renderLibrary();document.title="Novel Reader — Thư viện truyện";window.scrollTo(0,0)}
+function resumeReader(){const b=book()||books[0];if(b)selectBook(b.id,true)}
+function scrollLimit(){return Math.max(0,document.documentElement.scrollHeight-window.innerHeight)}
+function saveScroll(){const b=book(),c=chapter();if(view!=="reader"||restoring||!b||!c)return;const y=Math.max(0,Math.min(window.scrollY,scrollLimit())),limit=scrollLimit();modifyReading(b,s=>{const positions={...(s.positions||{})};delete positions[c.id];positions[c.id]={y,ratio:limit?y/limit:0,width:window.innerWidth};s.positions=Object.fromEntries(Object.entries(positions).slice(-40))})}
+function moveScroll(pos){const token=++restoreEpoch;restoring=true;clearTimeout(scrollTimer);requestAnimationFrame(()=>requestAnimationFrame(()=>{if(token!==restoreEpoch)return;const sameWidth=pos&&Math.abs(pos.width-window.innerWidth)<30;window.scrollTo({top:pos?Math.min(scrollLimit(),Math.max(0,sameWidth?pos.y:pos.ratio*scrollLimit())):0,behavior:"instant"});requestAnimationFrame(()=>{if(token===restoreEpoch)restoring=false})}))}
+function makeCover(node,title){node.replaceChildren(el("span","cover-initial",title.trim().charAt(0).toLocaleUpperCase("vi")||"N"));const colors=["#356553","#7d7052","#47647d","#82606f","#65794b","#856248"];let h=0;for(const char of title)h=(h*31+char.codePointAt(0))>>>0;node.style.setProperty("--cover-color",colors[h%colors.length])}
+function renderLibrary(){
+  const all=[...catalog.map(entry=>({entry,b:publicBook(entry)})),...books.filter(b=>!catalog.some(e=>e.file===b.remotePath)).map(b=>({b,entry:null}))];
+  const offline=books.filter(readyOffline).length,publicCount=catalog.length;
+  $("libraryOverview").textContent=vi(all.length)+" truyện · "+vi(offline)+" đã tải offline"+(publicCount?" · "+vi(publicCount)+" trên GitHub":"");
+  $("homeCount").textContent=vi(all.length);$("homeSync").disabled=catalogSyncing||downloading||importing;$("homeSync").textContent=catalogSyncing?"Đang đồng bộ…":"↻ Đồng bộ";
+  const downloadable=catalog.some(e=>!readyOffline(publicBook(e))||changed(publicBook(e),e));$("homeDownload").hidden=!downloadable;$("homeDownload").disabled=downloading||importing||!navigator.onLine;$("homeDownload").textContent=downloading?"Đang tải…":"↓ Tải tất cả";
+  $("homeCatalogStatus").textContent=!navigator.onLine?"Ngoại tuyến · Chỉ đọc truyện đã tải":catalogSyncing||downloading||/lỗi|chưa tải|danh sách đã lưu/i.test(catalogNotice)?catalogNotice:"";$("homeCatalogStatus").hidden=!$("homeCatalogStatus").textContent;
+  const recent=book()||books.filter(b=>stateOf(b).last).sort((a,b)=>(stateOf(b).lastOpened||0)-(stateOf(a).lastOpened||0))[0];
+  const last=recent?.chapters.find(c=>c.id===stateOf(recent).last);
+  $("continueCard").hidden=!last;
+  if(last){makeCover($("continueCover"),recent.title);$("continueTitle").textContent=recent.title;$("continueChapter").textContent=chapterName(last);const opened=(stateOf(recent).opened||[]).filter(id=>recent.chapters.some(c=>c.id===id&&c.ready)).length;setProgress("continueProgress",recent.readyCount?opened/recent.readyCount*100:0);$("continueInfo").textContent=vi(opened)+"/"+vi(recent.readyCount)+" chương tóm tắt đã mở";$("continueBtn").onclick=()=>selectBook(recent.id,true)}
+  const q=normal(librarySearch).trim(),items=all.filter(({b,entry})=>{
+    const title=b?.title||entry.title;if(q&&!normal(title).includes(q))return false;
+    const offline=readyOffline(b);
+    return libraryFilter==="offline"?offline:libraryFilter==="github"?!!entry:libraryFilter==="private"?!entry:libraryFilter==="saved"?!!b&&(stateOf(b).saved||[]).length>0:true;
+  });
+  const title=x=>x.b?.title||x.entry.title;
+  const recentAt=x=>x.b?(stateOf(x.b).lastOpened||Date.parse(x.b.importedAt)||0):0;
+  items.sort((a,b)=>librarySort==="title"?title(a).localeCompare(title(b),"vi"):librarySort==="ready"?((b.b?.readyCount??b.entry?.ready??-1)-(a.b?.readyCount??a.entry?.ready??-1))||title(a).localeCompare(title(b),"vi"):recentAt(b)-recentAt(a)||title(a).localeCompare(title(b),"vi"));
+  $("librarySort").value=librarySort;for(const btn of document.querySelectorAll("[data-library-filter]")){const active=btn.dataset.libraryFilter===libraryFilter;btn.classList.toggle("active",active);btn.setAttribute("aria-pressed",String(active))}
+  for(const [id,mode] of [["gridMode","grid"],["listMode","list"]]){$(id).classList.toggle("active",libraryMode===mode);$(id).setAttribute("aria-pressed",String(libraryMode===mode))}
+  const list=$("libraryCards");list.classList.toggle("list-layout",libraryMode==="list");list.replaceChildren();
+  $("libraryEmpty").hidden=!!items.length;$("emptyTitle").textContent=all.length?"Không tìm thấy truyện phù hợp":"Chưa có truyện";$("emptyText").textContent=all.length?"Thử một từ khóa hoặc bộ lọc khác.":"Nhập DB truyện hoặc đồng bộ thư viện GitHub.";$("emptyImport").hidden=!!all.length;$("clearLibraryFilters").hidden=!all.length;$("chooseLibrary").hidden=true;$("dropHint").hidden=!!all.length;
+  const frag=document.createDocumentFragment();
+  for(const {b,entry} of items){
+    const title=b?.title||entry.title,busy=!!entry&&downloadTarget===entry.file,offline=readyOffline(b),update=entry&&changed(b,entry),lastChapter=b?.chapters.find(c=>c.id===stateOf(b).last);
+    const tile=el("button","library-tile"+(b?.id===activeId?" active":""));tile.type="button";tile.disabled=busy;tile.title=title;tile.dataset.bookTitle=title;
+    const cover=el("span","tile-cover");makeCover(cover,title);cover.setAttribute("aria-hidden","true");
+    const body=el("span","tile-body"),name=el("span","tile-title",title);
+    const info=b?vi(b.readyCount)+"/"+vi(b.total)+" chương tóm tắt":entry.ready!=null&&entry.total!=null?vi(entry.ready)+"/"+vi(entry.total)+" chương tóm tắt":entry.size!=null?(entry.size/1048576).toFixed(1)+" MB":"Chưa tải DB";
+    const status=busy?"Đang tải…":offline?(update?"↻ Có bản mới · Offline":"✓ Đã lưu offline"):b?"Chỉ trong phiên này":navigator.onLine?"↓ Chạm để tải":"Cần mạng để tải";
+    body.append(name,el("span","tile-source",entry?"GitHub":"DB trên thiết bị"),el("span","tile-meta",info),el("span","tile-status"+(offline?"":" pending"),status));
+    if(lastChapter&&b.readyCount){const opened=(stateOf(b).opened||[]).filter(id=>b.chapters.some(c=>c.id===id&&c.ready)).length;const track=el("span","tile-progress"),bar=el("span","progress-track"),fill=el("i");fill.style.width=Math.min(100,opened/b.readyCount*100)+"%";bar.append(fill);track.append(bar,el("span","",chapterName(lastChapter)));body.append(track)}
+    tile.append(cover,body);tile.onclick=()=>b?selectBook(b.id,true):downloadPublic([entry],{select:true});frag.append(tile)
+  }
+  list.append(frag)
+}
 function renderBooks(){
+  renderLibrary();$("readingNav").disabled=!book();
   const missing=catalog.filter(e=>!publicBook(e));
   $("bookCount").textContent=vi(books.length+missing.length);
   $("syncCatalog").disabled=catalogSyncing||downloading||importing;
@@ -37,8 +87,7 @@ function renderBooks(){
   $("downloadAll").hidden=!catalog.some(e=>!readyOffline(publicBook(e))||changed(publicBook(e),e));
   $("downloadAll").disabled=downloading||importing||!navigator.onLine;
   $("downloadAll").textContent=downloading?"Đang tải…":"↓ Tải tất cả";
-  $("chooseLibrary").hidden=!(books.length||missing.length);
-  $("catalogStatus").textContent=catalogNotice||(catalog.length?vi(catalog.length)+" truyện trên GitHub · "+vi(books.filter(readyOffline).length)+" đã lưu offline":"Chưa có truyện trên GitHub");
+  $("catalogStatus").textContent=!navigator.onLine?"Ngoại tuyến · "+vi(books.filter(readyOffline).length)+" đã tải":catalogSyncing||downloading||/lỗi|chưa tải|danh sách đã lưu/i.test(catalogNotice)?catalogNotice:catalog.length?vi(catalog.length)+" trên GitHub · "+vi(books.filter(readyOffline).length)+" lưu offline":"Chưa có truyện trên GitHub";
   const list=$("bookList");list.replaceChildren();
   if(!books.length&&!missing.length){list.append(el("p","book-empty","Nhập DB cá nhân hoặc thêm file vào thư mục db/ trên GitHub."));return}
   const colors=["#397563","#ad8057","#536e88","#946477","#747e4f"];
@@ -70,7 +119,7 @@ function renderChapters(scrollToActive=false){
   const track=el("div","progress-track"),fill=el("i");fill.style.width=pct+"%";track.append(fill);progress.append(track);
   document.querySelectorAll("#chapterFilters button").forEach(btn=>{btn.classList.toggle("active",btn.dataset.filter===filter);btn.setAttribute("aria-pressed",String(btn.dataset.filter===filter))});
   const saved=new Set(stateOf(b).saved||[]),q=normal(search).trim();
-  const items=b.chapters.filter(c=>(filter==="ready"?c.ready:filter==="saved"?saved.has(c.id):true)&&(!q||normal([chapterName(c),c.number,c.role,...c.characters].join(" ")).includes(q)));
+  const items=b.chapters.filter(c=>(filter==="ready"?c.ready:filter==="saved"?saved.has(c.id):true)&&(!q||normal([chapterName(c),c.number,c.role,...c.characters,...(searchContent?[c.main,c.short]:[])].join(" ")).includes(q)));
   const list=$("chapterList"),oldScroll=list.scrollTop;list.replaceChildren();
   if(!items.length){list.append(el("p","book-empty",q?"Không tìm thấy chương phù hợp.":filter==="saved"?"Chưa lưu chương nào. Nhấn ☆ khi đọc để đánh dấu.":"Chưa có chương đã tóm tắt."));return}
   const frag=document.createDocumentFragment();
@@ -79,15 +128,16 @@ function renderChapters(scrollToActive=false){
     const icon=el("span","chapter-icon"+(c.ready?"":" pending"),c.ready?"✓":c.status==="error"?"!":"○");icon.setAttribute("aria-hidden","true");
     const text=el("span","chapter-row-text"),title=el("span","chapter-row-title",chapterName(c));title.title=chapterName(c);
     text.append(title,el("span","chapter-row-sub",c.ready?(c.characters.slice(0,2).join(" · ")||"Đã tóm tắt"):chapterStatus(c)));
+    if(q&&searchContent){const body=(c.main+" "+c.short).replace(/\s+/g," ").trim(),idx=normal(body).indexOf(q);if(idx>=0){const from=Math.max(0,idx-25),to=Math.min(body.length,idx+q.length+65);text.append(el("span","chapter-snippet",(from?"…":"")+body.slice(from,to)+(to<body.length?"…":"")))}}
     row.append(icon,text);if(saved.has(c.id))row.append(el("span","saved-symbol","★"));row.onclick=()=>selectChapter(c.id,true);frag.append(row);
   }
   list.append(frag);list.scrollTop=oldScroll;
-  if(scrollToActive){const current=list.querySelector(".active");if(current){const top=current.offsetTop-list.offsetTop;if(top<list.scrollTop||top+current.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=Math.max(0,top-list.clientHeight/2)}}
+  if(scrollToActive){const current=list.querySelector(".active");if(current){const top=current.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop;if(top<list.scrollTop||top+current.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=Math.max(0,top-list.clientHeight/2)}}
 }
 function renderReader(){
-  const b=book(),c=chapter();$("emptyView").hidden=!!b;$("readerView").hidden=!b;if(!b||!c)return;
+  const b=book(),c=chapter();$("emptyView").hidden=view!=="library";$("readerView").hidden=view!=="reader"||!b;if(!b||!c||view!=="reader")return;
   $("crumbBook").textContent=b.title;
-  $("chapterLabel").textContent="CHƯƠNG "+c.number;
+  $("chapterLabel").textContent="CHƯƠNG "+c.number+" · "+vi(b.total)+" CHƯƠNG";
   $("chapterTitle").textContent=c.title||"Chương "+c.number;
   const badge=$("statusBadge");badge.textContent=chapterStatus(c);badge.classList.toggle("missing",!c.ready);
   $("chapterRole").textContent=c.role;$("chapterRole").hidden=!settings.showMeta||!c.role;
@@ -106,30 +156,39 @@ function renderReader(){
   const arr=navList(b,c),idx=arr.findIndex(x=>x.id===c.id);
   for(const id of ["prevBtn","prevBottom"])$(id).disabled=idx<=0;
   for(const id of ["nextBtn","nextBottom"])$(id).disabled=idx<0||idx>=arr.length-1;
-  $("footerCurrent").textContent="Chương "+c.number;$("footerTotal").textContent=(idx+1)+"/"+vi(arr.length)+(arr.length===b.total?" chương":" chương đã tóm tắt");setProgress("readerProgress",(idx+1)/arr.length*100);
+  $("footerCurrent").textContent="Chương "+c.number;$("footerTotal").textContent=(idx+1)+"/"+vi(arr.length)+(arr.length===b.total?"":" đã tóm tắt");setProgress("readerProgress",(idx+1)/arr.length*100);
   document.title=chapterName(c)+" · "+b.title+" — Novel Reader";
 }
-function selectChapter(id,close=false,preserveScroll=false){
+function selectChapter(id,close=false,preserveScroll=false,skipSave=false){
   const b=book();if(!b||!b.chapters.some(c=>c.id===id))return;
-  chapterId=id;modifyReading(b,s=>{s.last=id;s.opened=[...new Set([...(s.opened||[]),id])];s.saved||=[]});
-  renderChapters(true);renderReader();if(!preserveScroll)window.scrollTo({top:0,behavior:"instant"});if(close)closeSidebar();
+  if(!skipSave)saveScroll();
+  const same=id===chapterId,prev=stateOf(b).positions?.[id];
+  chapterId=id;modifyReading(b,s=>{s.last=id;s.lastOpened=Date.now();s.opened=[...new Set([...(s.opened||[]),id])];s.saved||=[]});
+  renderChapters(true);renderReader();if(view==="reader")moveScroll((preserveScroll||same)?prev:null);if(close)closeSidebar();
 }
-function selectBook(id,close=false){
-  const b=books.find(b=>b.id===id);if(!b)return;activeId=id;setLocal("nr.active",id);
+function selectBook(id,close=false,stay=false){
+  const b=books.find(b=>b.id===id);if(!b)return;saveScroll();activeId=id;setLocal("nr.active",id);
+  if(!stay)setView("reader");
   filter=b.readyCount?"ready":"all";search="";$("chapterSearch").value="";$("clearSearch").hidden=true;
   const last=stateOf(b).last;chapterId=b.chapters.some(c=>c.id===last)?last:(b.chapters.find(c=>c.ready)||b.chapters[0]).id;
   if(!b.chapters.find(c=>c.id===chapterId).ready)filter="all";
-  renderBooks();selectChapter(chapterId,close);
+  selectChapter(chapterId,close,true,true);renderBooks();
 }
-function navigate(delta){const b=book(),c=chapter();if(!b||!c)return;const arr=navList(b,c),idx=arr.findIndex(x=>x.id===c.id);if(arr[idx+delta])selectChapter(arr[idx+delta].id)}
-function refreshEmpty(){activeId=null;chapterId=null;setLocal("nr.active",null);renderBooks();renderChapters();renderReader();document.title="Novel Reader — Thư viện truyện"}
+function navigate(delta){if(view!=="reader")return;const b=book(),c=chapter();if(!b||!c)return;const arr=navList(b,c),idx=arr.findIndex(x=>x.id===c.id);if(arr[idx+delta])selectChapter(arr[idx+delta].id)}
+function refreshEmpty(){activeId=null;chapterId=null;setLocal("nr.active",null);setView("library");renderBooks();renderChapters();renderReader();document.title="Novel Reader — Thư viện truyện"}
+function openJump(){
+  const b=book(),c=chapter();if(!b||!c)return;const slider=$("jumpSlider");slider.max=b.chapters.length;slider.value=b.chapters.findIndex(x=>x.id===c.id)+1;$("jumpNumber").value=c.number;updateJump(c);$("jumpDialog").showModal();
+}
+function updateJump(c){jumpSelectedId=c?.id||null;$("jumpLabel").textContent=c?"Chương "+c.number:"";$("jumpStatus").textContent=c?chapterName(c)+" · "+chapterStatus(c):"Không tìm thấy chương này."; $("jumpGo").disabled=!c}
+function findJump(){const b=book();if(!b)return null;let q=normal($("jumpNumber").value).trim().replace(/^chuong\s+/,"");return b.chapters.find(c=>normal(c.number)===q)||null}
 function applySettings(){
-  document.documentElement.dataset.theme=settings.theme;
-  document.documentElement.style.setProperty("--font-size",settings.fontSize+"px");document.documentElement.style.setProperty("--line-height",settings.lineHeight);
+  const theme=settings.theme==="auto"?(systemTheme.matches?"dark":"light"):settings.theme;
+  document.documentElement.dataset.theme=theme;
+  document.documentElement.style.setProperty("--reader-margin",settings.readerMargin+"px");document.documentElement.style.setProperty("--reader-width",settings.readerWidth+"px");document.documentElement.style.setProperty("--font-size",settings.fontSize+"px");document.documentElement.style.setProperty("--line-height",settings.lineHeight);
   document.documentElement.style.setProperty("--story-font",settings.fontFamily==="sans"?"system-ui, -apple-system, 'Segoe UI', sans-serif":"Georgia, 'Times New Roman', serif");
-  document.querySelector('meta[name=theme-color]').content={light:"#f7f5ef",sepia:"#eee4d0",dark:"#121b1a"}[settings.theme]||"#f7f5ef";
+  document.querySelector('meta[name=theme-color]').content={light:"#f3f5ef",sepia:"#eee4d0",dark:"#111a19"}[theme]||"#f7f5ef";
   document.querySelectorAll(".theme-option").forEach(btn=>{btn.classList.toggle("active",btn.dataset.theme===settings.theme);btn.setAttribute("aria-pressed",String(btn.dataset.theme===settings.theme))});
-  $("fontSize").value=settings.fontSize;$("fontSizeValue").textContent=settings.fontSize+" px";$("lineHeight").value=settings.lineHeight;$("lineHeightValue").textContent=Number(settings.lineHeight).toFixed(1);$("fontFamily").value=settings.fontFamily;$("showMeta").checked=settings.showMeta;
+  $("fontSize").value=settings.fontSize;$("fontSizeValue").textContent=settings.fontSize+" px";$("lineHeight").value=settings.lineHeight;$("lineHeightValue").textContent=Number(settings.lineHeight).toFixed(1);$("fontFamily").value=settings.fontFamily;$("showMeta").checked=settings.showMeta;$("readerMargin").value=settings.readerMargin;$("readerMarginValue").textContent=settings.readerMargin+" px";$("readerWidth").value=settings.readerWidth;$("readerWidthValue").textContent=settings.readerWidth+" px";
   setLocal("nr.settings",settings);renderReader();
 }
 function parseFile(buffer,filename){return new Promise((resolve,reject)=>{
@@ -194,7 +253,7 @@ async function downloadPublic(entries,{select=false,automatic=false}={}){
         if(old){books=books.map(x=>x.id===old.id?b:x);preserveChapters(b)}else books.push(b);
         last=b.id;ok++;
         if(saved)setLocal("nr.autoDownloaded",true);
-        if(b.id===activeId)selectBook(b.id);
+        if(b.id===activeId)selectBook(b.id,false,true);
         if(select)selectBook(b.id,true);
         if(!saved)catalogNotice="Truyện chỉ lưu trong phiên này; không thể đảm bảo offline.";
       }catch(err){
@@ -206,7 +265,7 @@ async function downloadPublic(entries,{select=false,automatic=false}={}){
     catalogNotice=failed?"Đã tải "+ok+"/"+entries.length+" · "+failed+" lỗi":ok?("Đã tải "+ok+" truyện · "+vi(books.filter(readyOffline).length)+" lưu offline"):"";
     renderBooks();
   }
-  if(last&&!book())selectBook(last,select);
+  if(last&&!book())selectBook(last,select,!select);
   if(ok&&!failed&&!automatic)toast("Đã tải "+ok+" truyện. "+(books.find(b=>b.id===last)?.sessionOnly?"Chỉ có trong phiên này.":"Có thể đọc offline."));
 }
 function addImportResult(title,description,error=false){const item=el("div","import-result"+(error?" error":""));item.append(el("strong","",title),el("span","",description));$("importResults").append(item)}
@@ -235,18 +294,35 @@ async function importFiles(files,replaceId=null){
 }
 $("syncCatalog").onclick=()=>syncPublicCatalog();
 $("downloadAll").onclick=()=>{const entries=catalog.filter(e=>!readyOffline(publicBook(e))||changed(publicBook(e),e));downloadPublic(entries)};
-$("chooseLibrary").onclick=()=>{if(innerWidth<=800)openSidebar();else $("bookList").querySelector("button")?.focus()};
-for(const id of ["importTop","importSide","importEmpty"])$(id).onclick=()=>$("fileInput").click();
+$("chooseLibrary").onclick=resumeReader;
+for(const id of ["brandHome","homeNav","sideHome","readerBack","mobileMenu"])$(id).onclick=showLibrary;
+$("readingNav").onclick=resumeReader;
+$("homeSync").onclick=()=>syncPublicCatalog();
+$("homeDownload").onclick=()=>{const entries=catalog.filter(e=>!readyOffline(publicBook(e))||changed(publicBook(e),e));downloadPublic(entries)};
+$("librarySearch").oninput=e=>{librarySearch=e.target.value;renderLibrary()};
+$("librarySort").onchange=e=>{librarySort=e.target.value;setLocal("nr.librarySort",librarySort);renderLibrary()};
+for(const btn of document.querySelectorAll("[data-library-filter]"))btn.onclick=()=>{libraryFilter=btn.dataset.libraryFilter;renderLibrary()};
+for(const [id,mode] of [["gridMode","grid"],["listMode","list"]])$(id).onclick=()=>{libraryMode=mode;setLocal("nr.libraryMode",mode);renderLibrary()};
+$("clearLibraryFilters").onclick=()=>{librarySearch="";libraryFilter="all";$("librarySearch").value="";renderLibrary()};
+$("footerJump").onclick=openJump;$("jumpSlider").oninput=e=>{const c=book()?.chapters[Number(e.target.value)-1];if(c){$("jumpNumber").value=c.number;updateJump(c)}};
+$("jumpNumber").oninput=()=>{const c=findJump();if(c)$("jumpSlider").value=book().chapters.indexOf(c)+1;updateJump(c)};
+$("jumpNumber").onkeydown=e=>{if(e.key==="Enter"&&!$("jumpGo").disabled)$("jumpGo").click()};
+$("jumpGo").onclick=()=>{const c=book()?.chapters.find(x=>x.id===jumpSelectedId);if(!c)return;$("jumpDialog").close();if(!c.ready)filter="all";search="";$("chapterSearch").value="";$("clearSearch").hidden=true;selectChapter(c.id,true)};
+$("footerToc").onclick=openSidebar;$("closeToc").onclick=closeSidebar;
+$("footerAa").onclick=()=>$("settingsDialog").showModal();
+$("readerMargin").oninput=e=>{settings.readerMargin=+e.target.value;applySettings()};$("readerWidth").oninput=e=>{settings.readerWidth=+e.target.value;applySettings()};systemTheme.addEventListener?.("change",()=>{if(settings.theme==="auto")applySettings()});
+for(const id of ["importTop","importSide","importEmpty","emptyImport"])$(id).onclick=()=>$("fileInput").click();
 $("fileInput").onchange=e=>{const files=Array.from(e.target.files);e.target.value="";importFiles(files)};
 $("updateInput").onchange=e=>{const files=Array.from(e.target.files);e.target.value="";if(files.length)importFiles(files,updateId)};
-$("mobileMenu").onclick=openSidebar;$("mobileChapters").onclick=openSidebar;$("overlay").onclick=closeSidebar;
-$("chapterSearch").oninput=e=>{search=e.target.value;$("clearSearch").hidden=!search;renderChapters()};
+$("mobileChapters").onclick=openSidebar;$("overlay").onclick=closeSidebar;
+$("chapterSearch").oninput=e=>{search=e.target.value;$("clearSearch").hidden=!search;clearTimeout(searchTimer);searchTimer=setTimeout(()=>renderChapters(),searchContent?140:0)};
+$("searchContent").onchange=e=>{searchContent=e.target.checked;renderChapters()};
 $("clearSearch").onclick=()=>{$("chapterSearch").value="";search="";$("clearSearch").hidden=true;renderChapters();$("chapterSearch").focus()};
 for(const btn of document.querySelectorAll("#chapterFilters button"))btn.onclick=()=>{filter=btn.dataset.filter;renderChapters(true);renderReader()};
 for(const id of ["prevBtn","prevBottom"])$(id).onclick=()=>navigate(-1);
 for(const id of ["nextBtn","nextBottom"])$(id).onclick=()=>navigate(1);
-$("bookmarkBtn").onclick=()=>{const b=book(),c=chapter();if(!b||!c)return;let added;modifyReading(b,s=>{const saved=new Set(s.saved||[]);added=!saved.has(c.id);if(added)saved.add(c.id);else saved.delete(c.id);s.saved=[...saved]});renderChapters();renderReader();toast(added?"Đã đánh dấu chương "+c.number:"Đã bỏ đánh dấu")};
-$("focusBtn").onclick=()=>{focus=!focus;document.body.classList.toggle("focus",focus);$("focusBtn").setAttribute("aria-pressed",String(focus))};
+$("bookmarkBtn").onclick=()=>{const b=book(),c=chapter();if(!b||!c)return;let added;modifyReading(b,s=>{const saved=new Set(s.saved||[]);added=!saved.has(c.id);if(added)saved.add(c.id);else saved.delete(c.id);s.saved=[...saved]});renderChapters();renderReader();renderLibrary();toast(added?"Đã đánh dấu chương "+c.number:"Đã bỏ đánh dấu")};
+$("focusBtn").onclick=()=>{focus=!focus;closeSidebar();document.body.classList.toggle("focus",focus);$("focusBtn").setAttribute("aria-pressed",String(focus));updateSidebarAccess()};
 $("settingsBtn").onclick=()=>$("settingsDialog").showModal();
 for(const btn of document.querySelectorAll(".close-dialog"))btn.onclick=()=>btn.closest("dialog").close();
 for(const btn of document.querySelectorAll(".theme-option"))btn.onclick=()=>{settings.theme=btn.dataset.theme;applySettings()};
@@ -261,7 +337,10 @@ $("deleteBook").onclick=async()=>{const b=book();if(!b||!confirm("Xóa “"+b.ti
   books=books.filter(x=>x.id!==b.id);delete reading[b.id];setLocal("nr.reading",reading);$("bookDialog").close();if(books.length)selectBook(books[0].id);else refreshEmpty();toast("Đã xóa truyện")};
 for(const id of ["doneImport","closeImport"])$(id).onclick=()=>$("importDialog").close();
 $("importDialog").addEventListener("cancel",e=>{if(importing)e.preventDefault()});
-document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select,button")||document.querySelector("dialog[open]"))return;if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowLeft")navigate(-1);if(e.key==="ArrowRight")navigate(1);if(e.key==="Escape"){closeSidebar();if(focus){focus=false;document.body.classList.remove("focus")}}});
+window.addEventListener("resize",()=>{if(innerWidth>800&&!focus)closeSidebar();updateSidebarAccess()});
+window.addEventListener("scroll",()=>{if(view!=="reader"||restoring)return;clearTimeout(scrollTimer);scrollTimer=setTimeout(saveScroll,200)},{passive:true});
+window.addEventListener("pagehide",saveScroll);document.addEventListener("visibilitychange",()=>{if(document.hidden)saveScroll()});
+document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select,button")||document.querySelector("dialog[open]"))return;if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowLeft")navigate(-1);if(e.key==="ArrowRight")navigate(1);if(e.key==="Escape"){closeSidebar();if(focus){focus=false;document.body.classList.remove("focus");$("focusBtn").setAttribute("aria-pressed","false");updateSidebarAccess()}}});
 let dragDepth=0;window.addEventListener("dragenter",e=>{if(e.dataTransfer?.types.includes("Files")){e.preventDefault();dragDepth++;document.body.classList.add("dragging")}});window.addEventListener("dragover",e=>{if(e.dataTransfer?.types.includes("Files"))e.preventDefault()});window.addEventListener("dragleave",()=>{if(--dragDepth<=0){dragDepth=0;document.body.classList.remove("dragging")}});window.addEventListener("drop",e=>{if(e.dataTransfer?.files.length){e.preventDefault();dragDepth=0;document.body.classList.remove("dragging");importFiles(Array.from(e.dataTransfer.files))}});
 function updateOnline(){$("offlineState").classList.toggle("offline",!navigator.onLine);$("offlineState").lastChild.textContent=navigator.onLine?" Trực tuyến":" Ngoại tuyến"}
 window.addEventListener("online",()=>{updateOnline();catalogNotice="";renderBooks();syncPublicCatalog()});window.addEventListener("offline",()=>{updateOnline();catalogNotice=catalog.length?"Ngoại tuyến · Chỉ đọc truyện đã tải":"Ngoại tuyến";renderBooks()});updateOnline();
@@ -269,6 +348,6 @@ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEven
 $("installBtn").onclick=async()=>{if(!installEvent)return;await installEvent.prompt();await installEvent.userChoice;installEvent=null;$("installBtn").hidden=true};
 window.addEventListener("appinstalled",()=>{$("installBtn").hidden=true;toast("Đã cài Novel Reader")});
 if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(e=>console.warn("Không thể bật chế độ offline",e)));
-(async()=>{applySettings();try{books=await storeAction("readonly",s=>s.getAll());books.sort((a,b)=>a.importedAt.localeCompare(b.importedAt));if(books.length)selectBook(books.find(b=>b.id===getLocal("nr.active",null))?.id||books[0].id);else refreshEmpty()}catch(e){storageOK=false;refreshEmpty();toast("Bộ nhớ thiết bị không khả dụng. Các truyện nhập sẽ chỉ ở phiên này.")}
+(async()=>{document.body.classList.add("library-mode");updateSidebarAccess();applySettings();try{books=await storeAction("readonly",s=>s.getAll());books.sort((a,b)=>a.importedAt.localeCompare(b.importedAt));if(books.length){selectBook(books.find(b=>b.id===getLocal("nr.active",null))?.id||books[0].id);if(requestedView==="library"){restoreEpoch++;restoring=false;showLibrary()}}else refreshEmpty()}catch(e){storageOK=false;refreshEmpty();toast("Bộ nhớ thiết bị không khả dụng. Các truyện nhập sẽ chỉ ở phiên này.")}
   if(navigator.onLine)syncPublicCatalog({initial:true});else{catalogNotice="Ngoại tuyến · Chỉ đọc truyện đã tải";renderBooks()}
 })();
