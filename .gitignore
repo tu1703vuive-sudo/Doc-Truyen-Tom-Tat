@@ -16,3 +16,15 @@ node_modules/
 !/db/*.db
 !/db/*.sqlite
 !/db/*.sqlite3
+!/db/truyen-goc/*.db
+!/db/truyen-goc/*.sqlite
+!/db/truyen-goc/*.sqlite3
+!/db/truyen-tom-tat/*.db
+!/db/truyen-tom-tat/*.sqlite
+!/db/truyen-tom-tat/*.sqlite3
+!/truyen-goc/*.db
+!/truyen-goc/*.sqlite
+!/truyen-goc/*.sqlite3
+!/truyen-tom-tat/*.db
+!/truyen-tom-tat/*.sqlite
+!/truyen-tom-tat/*.sqlite3

@@ -1,4 +1,4 @@
-importScripts("./vendor/sql-wasm.js","./db-reader.js");
+importScripts("./vendor/sql-wasm.js","./vendor/fflate.js","./db-reader.js?v=4");
 let engine;
 self.onmessage = async ({data}) => {
   let db;
