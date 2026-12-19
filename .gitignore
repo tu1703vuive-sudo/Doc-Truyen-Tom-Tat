@@ -1,0 +1,13 @@
+# Keep private novels out of GitHub.
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+node_modules/
+.DS_Store
