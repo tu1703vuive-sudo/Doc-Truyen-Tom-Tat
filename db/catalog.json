@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "books": [
+    {
+      "file": "nguoi-khac-luyen-cap-ta-tu-tien.db",
+      "title": "Người khác luyện cấp ta tu tiên",
+      "size": 999424,
+      "version": "b6fd20c7e2131f269287faeb42a0b73dabb3d41a",
+      "total": 1009,
+      "ready": 129
+    }
+  ]
+}

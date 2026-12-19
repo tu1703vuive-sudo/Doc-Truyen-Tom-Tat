@@ -18,6 +18,11 @@
 <aside id="sidebar" class="sidebar" aria-label="Thư viện và danh sách chương">
   <section class="library-panel">
     <div class="section-header"><div><span class="eyebrow">BỘ SƯU TẬP</span><h2>Thư viện <span id="bookCount" class="count">0</span></h2></div><button id="importSide" class="icon-btn small" title="Nhập nhiều file DB" aria-label="Nhập nhiều file DB">＋</button></div>
+    <div class="catalog-actions">
+      <button id="syncCatalog" class="catalog-btn" title="Cập nhật danh sách truyện từ GitHub" aria-label="Cập nhật danh sách truyện">↻ Đồng bộ</button>
+      <button id="downloadAll" class="catalog-btn" title="Tải các truyện có sẵn để đọc offline" hidden>↓ Tải tất cả</button>
+    </div>
+    <div id="catalogStatus" class="catalog-status" aria-live="polite"></div>
     <div id="bookList" class="book-list"></div>
   </section>
   <section id="chaptersPanel" class="chapters-panel" hidden>
@@ -27,13 +32,13 @@
     <div class="tabs" id="chapterFilters"><button data-filter="ready" class="active">Đã tóm tắt</button><button data-filter="all">Tất cả</button><button data-filter="saved" title="Chương đã đánh dấu">Đã lưu</button></div>
     <div id="chapterList" class="chapter-list" tabindex="0" aria-label="Danh sách chương"></div>
   </section>
-  <div class="sidebar-footer"><span class="privacy-icon">▣</span><span>Dữ liệu chỉ lưu trên thiết bị này.</span></div>
+  <div class="sidebar-footer"><span class="privacy-icon">▣</span><span>DB cá nhân và tiến độ đọc lưu trên thiết bị.</span></div>
 </aside>
 <main id="main" class="main">
   <section id="emptyView" class="empty-view">
     <div class="empty-art"><span class="art-book one"></span><span class="art-book two"></span><span class="art-book three"></span><span class="art-tag">.db</span></div>
-    <span class="eyebrow">KHÔNG GIAN ĐỌC CỦA RIÊNG BẠN</span><h1>Một chương, một hành trình.</h1><p>Nhập file cơ sở dữ liệu truyện để đọc những chương đã được tóm tắt, tiếp tục đọc bất cứ lúc nào.</p>
-    <button id="importEmpty" class="button primary large">＋ Nhập file truyện</button><p class="muted tiny">Chọn nhiều file .db cùng lúc · Đọc offline</p>
+    <span class="eyebrow">KHÔNG GIAN ĐỌC CỦA RIÊNG BẠN</span><h1>Một chương, một hành trình.</h1><p>Chọn truyện có sẵn trong thư viện hoặc nhập file DB riêng để bắt đầu đọc.</p>
+    <button id="chooseLibrary" class="button primary large" hidden>☷ Mở thư viện</button><button id="importEmpty" class="button secondary large">＋ Nhập file truyện</button><p class="muted tiny">Chọn nhiều file .db cùng lúc · Đọc offline</p>
     <div class="drop-hint" id="dropHint">Hoặc kéo thả file DB vào đây</div>
   </section>
   <section id="readerView" class="reader-view" hidden>
@@ -65,7 +70,7 @@
 <div class="form-group"><label for="fontFamily">Kiểu chữ</label><select id="fontFamily"><option value="serif">Chữ có chân</option><option value="sans">Chữ không chân</option></select></div>
 <div class="form-group"><label class="switch"><input type="checkbox" id="showMeta"> Hiện vai trò, nhân vật và bối cảnh</label></div>
 <button id="resetSettings" class="button secondary full">Khôi phục mặc định</button><p class="muted tiny">Thiết lập được lưu tự động trên thiết bị.</p></dialog>
-<dialog id="bookDialog"><div class="dialog-head"><h2>Quản lý truyện</h2><button class="icon-btn close-dialog" aria-label="Đóng">×</button></div><div class="form-group"><label for="renameBook">Tên truyện</label><input id="renameBook" type="text" maxlength="180"></div><button id="saveName" class="button primary full">Lưu tên truyện</button><button id="updateBook" class="button secondary full">Cập nhật từ file DB mới</button><p class="muted tiny" id="bookDetails"></p><button id="deleteBook" class="button danger full">Xóa truyện khỏi thư viện</button></dialog>
+<dialog id="bookDialog"><div class="dialog-head"><h2>Quản lý truyện</h2><button class="icon-btn close-dialog" aria-label="Đóng">×</button></div><div class="form-group"><label for="renameBook">Tên truyện</label><input id="renameBook" type="text" maxlength="180"></div><button id="saveName" class="button primary full">Lưu tên truyện</button><button id="updateBook" class="button secondary full">Cập nhật từ file DB mới</button><button id="remoteUpdate" class="button secondary full" hidden>↻ Tải bản mới từ GitHub</button><p class="muted tiny" id="bookDetails"></p><button id="deleteBook" class="button danger full">Xóa truyện khỏi thư viện</button></dialog>
 <dialog id="importDialog"><div class="dialog-head"><h2>Đang nhập truyện</h2><button id="closeImport" class="icon-btn" aria-label="Đóng" hidden>×</button></div><p id="importStatus" class="muted"></p><div class="progress-track"><i id="importProgress"></i></div><div id="importResults" class="import-results"></div><button id="doneImport" class="button primary full" hidden>Xong</button></dialog>
 <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
 <script src="./app.js" type="module"></script>

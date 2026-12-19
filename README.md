@@ -1,76 +1,97 @@
-# Novel Reader PWA
+# Novel Reader PWA v2.0
 
-Ứng dụng web đọc truyện tóm tắt từ cơ sở dữ liệu SQLite. Giao diện tiếng Việt, hỗ trợ điện thoại, máy tính, cài như ứng dụng PWA. Không cần API, tài khoản, máy chủ xử lý hoặc npm build. SQLite được đọc trực tiếp trong trình duyệt bằng sql.js (WebAssembly), đã kèm trong thư mục vendor.
+Ứng dụng đọc truyện tóm tắt SQLite, chạy trên GitHub Pages, Windows, Android và iPhone/Safari. Hỗ trợ thư viện DB công khai trên GitHub và nhập nhiều DB cá nhân. Tải DB một lần để đọc ngoại tuyến; không cần máy chủ hoặc npm build.
 
-## 1. Đưa lên GitHub Pages
+## Cập nhật repository hiện tại
 
-1. Giải nén ZIP. Tạo repository mới trên GitHub (ví dụ `novel-reader`).
-2. Đưa **toàn bộ nội dung** trong thư mục `NovelReader-PWA` vào thư mục gốc của repository (không đưa nguyên thư mục lồng thêm một cấp). Giữ các thư mục con `icons`, `vendor` và file `.nojekyll`. Không tải file DB truyện lên repository nếu bạn muốn giữ dữ liệu riêng tư.
-3. Vào repository → **Settings → Pages**.
-4. Ở **Build and deployment**, chọn **Deploy from a branch**, branch `main`, folder `/ (root)`, rồi Save.
-5. Sau khi GitHub Pages triển khai xong, mở URL được GitHub cung cấp (thường có dạng `https://USERNAME.github.io/novel-reader/`).
+1. Giải nén ZIP vào thư mục riêng.
+2. Mở repository Doc-Truyen-Tom-Tat trên GitHub (hoặc GitHub Desktop).
+3. Chép toàn bộ **nội dung bên trong ZIP** vào thư mục gốc repository, ghi đè các file cũ. Giữ nguyên thư mục `db/`, `icons/`, `vendor/` và `.nojekyll`. Commit/push lên main.
+4. Settings → Pages → Deploy from a branch → main → / (root). Nếu đã bật Pages thì không cần cài lại.
+5. Sau khi Pages triển khai xong, mở:
 
-Nếu dùng GitHub Desktop, tạo repo, chép nội dung dự án vào repo, commit và publish, sau đó cài Pages như trên.
+   https://tu1703vuive-sudo.github.io/Doc-Truyen-Tom-Tat/
 
-## 2. Cách dùng
+   Trên PWA đã cài bản cũ, đóng/mở lại và tải lại trang sau khi cập nhật để service worker nhận bản mới. Không xóa dữ liệu trang nếu muốn giữ DB cá nhân.
 
-- Nhấn **Nhập DB** và chọn một hoặc nhiều file `.db`, `.sqlite` hoặc `.sqlite3`; cũng có thể kéo thả file.
-- Chọn truyện trong thư viện. Tên mặc định lấy từ `project_meta.book_title` nếu có.
-- Mặc định danh sách chương chỉ hiện chương có tóm tắt hiện hành. Chọn **Tất cả** để xem cả chương chờ hoặc lỗi; chọn **Đã lưu** để xem chương đã đánh dấu.
-- Tìm số chương, tiêu đề, vai trò hoặc tên nhân vật; dùng nút trước/sau hoặc phím ← → để chuyển.
-- Dùng ☆ để lưu chương; ứng dụng ghi nhớ chương đang đọc và truyện đang chọn. Nút Aa chỉnh cỡ chữ, giãn dòng, font, chế độ sáng/giấy/tối và ẩn/hiện thông tin phân tích.
-- Nút ⋯ bên danh sách chương: đổi tên truyện, cập nhật từ DB mới hoặc xóa khỏi thư viện. Khi cập nhật, các dấu trang và chương đang đọc được giữ nếu ID chương vẫn tồn tại.
-- File DB trùng nội dung được nhận diện để tránh nhập lặp. Khi nhập file phiên bản mới bằng nút Nhập DB, app tạo một mục riêng; sử dụng **Cập nhật từ file DB mới** để thay thế truyện cũ.
+## 1. Thư viện có sẵn
 
-## 3. Cài PWA và đọc offline
+Bản này kèm DB đọc đã rút gọn của **Người khác luyện cấp ta tu tiên**, có 1.009 chương và 129 chương tóm tắt hiện hành. DB công khai chỉ chứa cột phục vụ việc đọc và không chứa nhật ký pipeline, prompt, dữ liệu phản hồi AI thô hoặc đường dẫn máy tính nội bộ. File DB nguồn của bạn không bị chỉnh sửa.
 
-- Chrome/Edge desktop hoặc Android: mở URL HTTPS GitHub Pages, dùng nút **Cài ứng dụng** khi hiện hoặc menu trình duyệt → Install app/Thêm vào màn hình chính.
-- iPhone/iPad: Safari → Chia sẻ → Thêm vào màn hình chính.
-- Mở ứng dụng lần đầu với mạng và chờ lưu tài nguyên. Khi trình duyệt hỗ trợ service worker, có thể đóng/mở lại và đọc offline, kể cả nhập DB mới ngoại tuyến.
-- Nội dung tóm tắt được trích xuất và lưu vào IndexedDB của trình duyệt. Tùy chọn & vị trí chương được lưu ở localStorage. Không gửi dữ liệu ra mạng. Xóa cache/dữ liệu trang hoặc đổi trình duyệt/thiết bị có thể mất thư viện; hãy giữ file DB gốc. Không đồng bộ giữa thiết bị.
-- Link “Xem chương gốc” là link bên ngoài và cần mạng; app không tải nguyên văn truyện.
+Ứng dụng đọc danh sách `db/catalog.json`. Trên GitHub Pages dạng username.github.io/repository/, app cũng có thể tự phát hiện các DB trong thư mục `db/` bằng GitHub Contents API công khai. Khi API tạm lỗi hoặc bị giới hạn, catalog.json là phương án dự phòng. API đọc nhánh mặc định, nên nếu nhánh triển khai khác nhánh mặc định, hãy dùng catalog.json được tạo đúng cho nhánh triển khai.
 
-## 4. Chạy trên máy Windows trước khi đưa lên GitHub
+- Truyện đầu tiên được tự tải trong lần đầu mở nếu thư viện cá nhân đang trống.
+- Truyện khác hiển thị trạng thái Chạm để tải. Chạm vào để tải DB và đọc.
+- Nút **↓ Tải tất cả** tải toàn bộ truyện chưa lưu hoặc có bản mới.
+- **↻ Đồng bộ** cập nhật danh sách. DB đã tải vẫn có thể đọc offline kể cả khi truyện trên GitHub bị đổi hoặc xóa.
+- Cập nhật: ghi đè DB cùng tên trên GitHub, đợi Pages triển khai, đồng bộ, sau đó chọn dấu ⋯ → Tải bản mới từ GitHub hoặc Tải tất cả. Tiến độ đọc và đánh dấu vẫn giữ nếu ID chương không đổi.
 
-Cần Python 3. Nhấp đúp `run-local.bat` hoặc mở CMD tại thư mục chứa index.html và chạy:
+## 2. Thêm truyện vào GitHub
 
-```bat
-python -m http.server 8080
-```
-
-Mở `http://localhost:8080`. Không mở trực tiếp index.html bằng file://, vì web worker và service worker cần máy chủ HTTP(S). Nếu cổng 8080 bận, đổi cổng và URL.
-
-## 5. Schema SQLite được hỗ trợ
-
-Thiết kế theo file mẫu 01_chapter_knowledge.db từ Novel Intelligence:
-
-- `chapter_info`: `chapter_id` (bắt buộc), `chapter_order`, `chapter_number`, `title`, `status`, `role`, `central_characters_json`, `source_url`, `contexts_present_json` (tùy chọn).
-- `chapter_summaries`: `chapter_id` và `main_content` (bắt buộc), `short_summary`, `revision`, `is_current`, `updated_at` (tùy chọn).
-- Nếu có `is_current`, ứng dụng lấy chính xác hàng `is_current = 1`, ưu tiên revision cao nhất nếu có nhiều hàng hiện hành. Nếu không có cột này, ưu tiên revision cao nhất. Không đọc bản cũ đã hủy hiệu lực.
-- `project_meta(key,value)` với key `book_title` (tùy chọn).
-- DB có schema khác cần chỉnh adapter `db-reader.js`; ứng dụng không nhận mọi SQLite của mọi chương trình. Không nhập DB mã hóa. File nên được sao chép sau khi quá trình ghi DB kết thúc và SQLite đã checkpoint WAL, để bảo đảm chứa dữ liệu mới nhất. Giới hạn 256 MiB/file để tránh quá tải RAM; trên điện thoại yếu nên dùng file nhỏ hơn.
-
-## 6. Cấu trúc
+Cấu trúc thư mục:
 
 ```
-index.html             giao diện
-style.css              giao diện responsive + theme
-app.js                 quản lý thư viện, thiết lập và tương tác
-db-reader.js           chuyển SQLite thành dữ liệu chương
-db-worker.js           đọc SQLite trong web worker
-vendor/                sql.js 1.13.0 + WASM + giấy phép
-manifest.webmanifest   manifest PWA
-sw.js                  lưu tài nguyên offline
-icons/                 biểu tượng PWA
-tests/                 kiểm tra tương thích file mẫu
-run-local.bat          chạy thử với Python trên Windows
-.nojekyll              tắt Jekyll trên GitHub Pages
+db/
+  catalog.json
+  nguoi-khac-luyen-cap-ta-tu-tien.db
+  truyen-moi.db
+  truyen-khac.db
 ```
 
-Khi tự cập nhật JS/CSS ở phiên bản sau, tăng giá trị CACHE trong sw.js để trình duyệt lưu phiên bản mới.
+Bạn có thể upload nhiều file .db (tên khác nhau) vào thư mục `db/` trên GitHub. Sau khi Pages triển khai, nhấn Đồng bộ. Để bảo đảm không phụ thuộc GitHub API và có đúng tên/tiến độ ngay trên danh sách, chạy `generate-catalog.bat` trên Windows (Python 3 cần được cài), hoặc:
 
-## 7. Kiểm tra
+```sh
+python tools/generate-catalog.py
+```
 
-Chạy `node tests/test-db.cjs <đường dẫn file DB mẫu>` bằng Node.js. Test xác nhận mẫu có 1.009 chương và 129 bản tóm tắt hiện hành, đồng thời kiểm tra bỏ qua revision cũ bằng DB giả lập.
+Upload lại `db/catalog.json` cùng các DB tương ứng. Script tự đọc tên truyện, số chương, số bản tóm tắt và mã kiểm tra nội dung file. Nếu thêm DB trực tiếp trên web GitHub mà không chạy script, app vẫn cố tự nhận diện bằng API; tên có thể tạm là tên file cho đến khi tải.
 
-Đã kiểm thử bằng Chromium trên máy tính và kích thước 390×844: nhập hai DB cùng lúc, tìm chương, lọc trạng thái, đánh dấu, chuyển chương, ghi nhớ truyện/chương qua reload, giao diện tối, mở offline và nhập một DB khác khi offline. Đã kiểm tra cả URL có thư mục con như GitHub Pages. File mẫu DB thật không nằm trong mã nguồn.
+**Quan trọng:** Repository công khai nghĩa là bất kỳ ai cũng có thể tải các DB trong db/. Không đưa DB cá nhân hoặc dữ liệu không được phép chia sẻ lên đó. Chỉ xuất bản dữ liệu bạn muốn công khai. Bạn có thể tạo bản DB tối giản từ file Novel Intelligence gốc bằng:
+
+```sh
+python tools/export-public-db.py "01_chapter_knowledge.db" "db/truyen-moi.db"
+python tools/generate-catalog.py
+```
+
+Lệnh đầu chỉ tạo file mới, không ghi đè file nguồn hoặc file đích có sẵn.
+
+## 3. DB cá nhân và đọc offline
+
+- Chọn **Nhập DB**, có thể chọn nhiều file .db, .sqlite hoặc .sqlite3 cùng lúc. Có thể kéo thả trên desktop. DB cá nhân không được upload lên GitHub.
+- Tìm chương, lọc đã tóm tắt/tất cả/đã lưu, đánh dấu chương, chuyển trước/sau và cài giao diện Aa.
+- Chương trước đó, dấu trang và tùy chỉnh được lưu trên thiết bị. DB được trích xuất và lưu IndexedDB; không cần giữ file DB gốc trong cache.
+- Mở ứng dụng với Internet lần đầu để tải bộ đọc và truyện cần đọc, kiểm tra trạng thái **Đã lưu offline**. Sau đó có thể đọc hoặc nhập DB cá nhân ngay cả khi mất mạng.
+- Dữ liệu không đồng bộ qua các thiết bị; trình duyệt có thể xóa bộ nhớ khi thiếu dung lượng hoặc khi bạn xóa dữ liệu website. Hãy luôn giữ file DB gốc.
+- Chrome/Edge/Android: cài ứng dụng bằng nút Cài ứng dụng hoặc menu trình duyệt.
+- iPhone: mở URL trong Safari → Chia sẻ → Thêm vào màn hình chính. Không cần máy tính mở liên tục.
+
+## 4. Chạy thử ở Windows
+
+Nhấn đúp `run-local.bat` (Python 3), hoặc chạy `python -m http.server 8080` trong thư mục chứa index.html và mở http://localhost:8080. Không mở qua file://.
+
+## 5. Schema
+
+Đọc trực tiếp file dạng Novel Intelligence:
+- `chapter_info` có `chapter_id`, số chương và thông tin phân tích.
+- `chapter_summaries` có `chapter_id`, `main_content`. Nếu có `is_current`, chỉ dùng bản hiện hành; ưu tiên revision cao nhất.
+- `project_meta(key,value)` với key `book_title` dùng làm tên truyện.
+- Không hỗ trợ DB SQLite mã hóa hoặc schema không tương thích. Hãy checkpoint WAL trước khi copy DB đang mở. Giới hạn đọc 256 MiB/file; trên điện thoại yếu nên dùng DB đã rút gọn. GitHub giới hạn file upload riêng, nên ưu tiên file nhỏ.
+
+## 6. Tệp chính
+
+- index.html, style.css, app.js: giao diện và quản lý thư viện.
+- catalog.js: đọc catalog và tự phát hiện DB GitHub Pages.
+- db-reader.js, db-worker.js, vendor/: SQLite WebAssembly.
+- db/: file DB công khai và danh mục.
+- manifest.webmanifest, sw.js, icons/: PWA.
+- tools/: xuất DB đọc và tạo danh mục.
+- tests/: kiểm thử reader.
+
+Khi cập nhật app trong tương lai, tăng phiên bản cache trong sw.js để tránh dùng code cũ.
+
+## 7. Kiểm thử đã thực hiện
+
+- `node tests/test-db.cjs db/nguoi-khac-luyen-cap-ta-tu-tien.db`: kiểm tra 1.009 chương, 129 tóm tắt hiện hành, bỏ qua phiên bản cũ.
+- `node tests/test-catalog.mjs`: kiểm tra catalog và logic phát hiện DB mới qua GitHub API giả lập.
+- Chromium ở URL chứa thư mục con: tự tải truyện đầu tiên, tải tất cả, nhập nhiều DB riêng, mở offline, nhập DB mới offline, cập nhật DB GitHub và giữ đánh dấu, kiểm tra hiển thị 390×844. Chưa kiểm thử trực tiếp trên iPhone/Safari thật.
+- Kiểm tra nâng cấp v1 → v2 trên cùng URL: giữ DB đã nhập, chương đang đọc và dấu trang; nếu DB công khai có nội dung chương tương đương DB cá nhân, app liên kết hai mục thay vì tạo bản lặp.

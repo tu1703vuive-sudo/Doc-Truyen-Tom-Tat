@@ -11,3 +11,8 @@
 *.sqlite3-shm
 node_modules/
 .DS_Store
+
+# Only databases intentionally placed in db/ are published.
+!/db/*.db
+!/db/*.sqlite
+!/db/*.sqlite3
